@@ -1,0 +1,30 @@
+{
+  "name": "com.gpufoliage.vegetation",
+  "version": "1.0.0",
+  "displayName": "GPU Foliage — Instanced Vegetation System",
+  "description": "GPU-instanced grass, ivy, and flower rendering with frustum/distance culling, interactive bending via analytical or compute-RT modes, a full Scene-view painter, terrain fill, and LOD. Designed for URP.",
+  "unity": "2022.3",
+  "unityRelease": "0f1",
+  "documentationUrl": "https://github.com/your-org/gpu-foliage",
+  "changelogUrl": "https://github.com/your-org/gpu-foliage/blob/main/CHANGELOG.md",
+  "licensesUrl": "https://github.com/your-org/gpu-foliage/blob/main/LICENSE.md",
+  "dependencies": {
+    "com.unity.render-pipelines.universal": "14.0.0"
+  },
+  "keywords": [
+    "grass",
+    "foliage",
+    "vegetation",
+    "gpu-instancing",
+    "urp",
+    "compute-shader",
+    "ivy",
+    "flowers"
+  ],
+  "author": {
+    "name": "Your Name",
+    "email": "you@example.com",
+    "url": "https://your-website.com"
+  },
+  "type": "asset"
+}

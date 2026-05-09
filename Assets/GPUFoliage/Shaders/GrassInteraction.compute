@@ -1,0 +1,118 @@
+// GrassInteraction.compute
+// Two kernels: CSStamp (batch-stamp ALL interactors in one dispatch) and CSDecay (fade trails)
+// RT format: RGBAHalf — RG = push direction (XZ), B = push strength, A = reserved
+
+#pragma kernel CSStamp
+#pragma kernel CSDecay
+
+RWTexture2D<float4> _InteractionTex;
+
+// Shared params
+float4 _RTParams;       // x=worldMinX, y=worldMinZ, z=1/worldSize, w=worldSize
+int    _Resolution;
+
+// Batched stamp params — all interactors uploaded as arrays, stamped in ONE dispatch
+float4 _StampPositions[64];   // xyz=worldPos, w=radius
+float4 _StampVelocities[64];  // xy=velDir(normalized), z=speed, w=strength
+int    _StampCount;
+
+// Decay params
+float _DecayRate;
+
+// ─── CSStamp ───
+// Each texel loops over all interactors, accumulates the strongest push,
+// then blends with existing RT data for trail continuity.
+
+[numthreads(8, 8, 1)]
+void CSStamp(uint3 id : SV_DispatchThreadID)
+{
+    if ((int)id.x >= _Resolution || (int)id.y >= _Resolution) return;
+
+    float2 uv = (float2(id.xy) + 0.5) / float(_Resolution);
+    float2 worldXZ = uv * _RTParams.w + _RTParams.xy;
+
+    // Accumulate best push across all interactors
+    float2 accumPush = float2(0, 0);
+    float  accumStr  = 0;
+
+    for (int i = 0; i < _StampCount; i++)
+    {
+        float2 toTexel = worldXZ - _StampPositions[i].xz;
+        float  radius  = _StampPositions[i].w;
+        float2 velDir  = _StampVelocities[i].xy;
+        float  speed   = _StampVelocities[i].z;
+
+        // Elongate stamp behind movement direction (wake trail)
+        // At rest: circle. Moving: oval stretched 1-2.5x behind
+        float elongation = 1.0 + saturate(speed * 0.12) * 1.5;
+        float2 toNorm = (length(toTexel) > 0.01) ? normalize(toTexel) : float2(0, 0);
+        float dirDot = dot(toNorm, velDir);
+        // dirDot < 0 means texel is behind movement direction → stretch radius
+        float effectiveRadius = radius * lerp(1.0, elongation, saturate(-dirDot) * saturate(speed * 0.15));
+
+        float dist = length(toTexel);
+        if (dist >= effectiveRadius) continue;
+
+        float t = dist / effectiveRadius;
+
+        // Inner zone: full squash at core (t < 0.25)
+        float innerZone = 1.0 - smoothstep(0.0, 0.25, t);
+
+        // Outer cubic falloff — sharp repulsion edge
+        float outerFall = 1.0 - t;
+        outerFall = outerFall * outerFall * outerFall;
+
+        float strength = _StampVelocities[i].w * max(innerZone, outerFall);
+
+        // Push direction: radial push-away blended with movement direction
+        float2 radialDir = (dist > 0.01) ? normalize(toTexel) : float2(0, 0);
+
+        float  speedBlend = saturate(speed * 0.2);
+        float2 pushDir    = lerp(radialDir, velDir, speedBlend);
+        float  pushLen    = length(pushDir);
+        if (pushLen > 0.01) pushDir /= pushLen;
+
+        // Wake: faster movement = stronger push
+        float wakeMult = 1.0 + saturate(speed * 0.1) * 0.8;
+        strength *= wakeMult;
+
+        // Weighted accumulation — strongest interactor dominates direction
+        accumPush += pushDir * strength;
+        accumStr   = max(accumStr, strength);
+    }
+
+    if (accumStr < 0.001) return;
+
+    // Normalize accumulated direction, scale by peak strength
+    float accumLen = length(accumPush);
+    float2 finalDir = (accumLen > 0.01) ? accumPush / accumLen : float2(0, 0);
+    float4 stamp = float4(finalDir.x * accumStr, finalDir.y * accumStr, accumStr, 0);
+
+    // Blend with existing RT for trail continuity
+    float4 existing = _InteractionTex[id.xy];
+    float4 result;
+    if (accumStr > existing.b)
+    {
+        // New stamp dominates — overwrite
+        result = stamp;
+    }
+    else
+    {
+        // Trail is stronger — smoothly blend direction, keep trail strength
+        float blendT = saturate(accumStr / max(existing.b, 0.001));
+        result.rg = lerp(existing.rg, stamp.rg, blendT * 0.5);
+        result.b  = max(existing.b, accumStr);
+        result.a  = 0;
+    }
+    _InteractionTex[id.xy] = result;
+}
+
+// ─── CSDecay ───
+// Frame-rate-independent exponential decay (rate set by C#).
+
+[numthreads(8, 8, 1)]
+void CSDecay(uint3 id : SV_DispatchThreadID)
+{
+    float4 val = _InteractionTex[id.xy];
+    _InteractionTex[id.xy] = val * _DecayRate;
+}

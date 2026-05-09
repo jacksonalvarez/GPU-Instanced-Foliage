@@ -1,0 +1,17 @@
+{
+    "name": "GPUFoliage.Samples",
+    "rootNamespace": "GPUFoliage.Samples",
+    "references": [
+        "GPUFoliage.Runtime",
+        "Unity.InputSystem"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}
